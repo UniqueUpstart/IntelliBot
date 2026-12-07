@@ -109,6 +109,6 @@ for (const binding of [
 ]) {
   assert.match(simulation, new RegExp(binding));
 }
-assert.match(simulation, /js\/robot_telemetry\.js\?v=1/);
+assert.match(simulation, /js\/robot_telemetry\.js\?v=2/);
 
 console.log('robot telemetry protocol ok');

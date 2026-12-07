@@ -18,6 +18,7 @@ const feedback = document.querySelector('[data-live-feedback]');
 const topLabel = document.querySelector('[data-live-label]');
 const dialogStatus = document.querySelector('[data-live-dialog-status]');
 const stageSource = document.querySelector('[data-stage-source]');
+const stageHint = document.querySelector('[data-stage-hint]');
 
 let socket = null;
 let watchdog = 0;
@@ -79,6 +80,7 @@ function restoreLocalMode() {
   const sim = window.__q1OfficialSim;
   if (sim?.leaveLiveMode) sim.leaveLiveMode();
   stageSource.textContent = '未连接仿真器或真机';
+  stageHint.textContent = '左键拖关节 · 右键拖视角 · 滚轮缩放';
   connectButton.hidden = false;
   disconnectButton.hidden = true;
 }
@@ -128,6 +130,8 @@ function applySnapshot(snapshot) {
     `实时只读 · ${mode} · 电量 ${battery}${snapshot.bms.charging ? ' · 充电中' : ''}`,
   );
   stageSource.textContent = `Q1 真机只读 · 序号 ${snapshot.sequence} · ${mode}`;
+  stageHint.textContent = '真机只读 · 按住右键拖动视角 · 滚轮缩放';
+  if (dialog.open) dialog.close();
 }
 
 function handleMessage(event) {
