@@ -65,6 +65,7 @@ def build_snapshot(
     low_level: bool,
     now: float,
     stale_seconds: float = 1.0,
+    bms_stale_seconds: float = 5.0,
     source_timestamp_ns: int = 0,
 ) -> dict[str, Any]:
     """Build one versioned, read-only snapshot for the browser."""
@@ -92,7 +93,7 @@ def build_snapshot(
     elif missing_joints:
         quality = "incomplete"
     else:
-        required_receipts = [joint_received_at, bms_received_at]
+        required_receipts = [joint_received_at]
         if low_level:
             required_receipts.append(imu_received_at)
         valid_receipts = [value for value in required_receipts if value is not None]
@@ -100,14 +101,23 @@ def build_snapshot(
             quality = "waiting"
         elif any(now - value > stale_seconds for value in valid_receipts):
             quality = "stale"
+        elif bms_received_at is None:
+            quality = "waiting"
+        elif now - bms_received_at > bms_stale_seconds:
+            quality = "stale"
         else:
             quality = "ok"
 
-    ages = [
+    motion_ages = [
         now - value
-        for value in (joint_received_at, bms_received_at, imu_received_at)
+        for value in (joint_received_at, imu_received_at)
         if value is not None
     ]
+    bms_age_ms = (
+        int((now - bms_received_at) * 1000)
+        if bms_received_at is not None
+        else None
+    )
     return {
         "type": "snapshot",
         "version": PROTOCOL_VERSION,
@@ -121,5 +131,7 @@ def build_snapshot(
         "imu": normalized_imu,
         "bms": normalized_bms,
         "stale": quality == "stale",
-        "oldestAgeMs": int(max(ages) * 1000) if ages else None,
+        "oldestAgeMs": int(max(motion_ages) * 1000) if motion_ages else None,
+        "bmsAgeMs": bms_age_ms,
+        "bmsStale": bms_age_ms is not None and bms_age_ms > bms_stale_seconds * 1000,
     }

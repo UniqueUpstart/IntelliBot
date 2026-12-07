@@ -68,10 +68,35 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(snapshot["quality"], "waiting")
 
     def test_old_data_is_stale(self):
-        snapshot = self.build(now=11.5)
+        snapshot = self.build(
+            now=11.5,
+            bms_received_at=10.0,
+            bms_stale_seconds=5.0,
+        )
         self.assertEqual(snapshot["quality"], "stale")
         self.assertTrue(snapshot["stale"])
         self.assertGreaterEqual(snapshot["oldestAgeMs"], 1500)
+
+    def test_slow_bms_does_not_invalidate_fresh_joints(self):
+        snapshot = self.build(
+            joint_received_at=11.9,
+            imu_received_at=11.9,
+            bms_received_at=10.0,
+            now=12.0,
+        )
+        self.assertEqual(snapshot["quality"], "ok")
+        self.assertFalse(snapshot["bmsStale"])
+        self.assertGreaterEqual(snapshot["bmsAgeMs"], 1900)
+
+    def test_very_old_bms_is_stale(self):
+        snapshot = self.build(
+            joint_received_at=15.9,
+            imu_received_at=15.9,
+            bms_received_at=10.0,
+            now=16.0,
+        )
+        self.assertEqual(snapshot["quality"], "stale")
+        self.assertTrue(snapshot["bmsStale"])
 
     def test_invalid_quaternion_is_omitted(self):
         snapshot = self.build(imu={"x": 0.0, "y": 0.0, "z": 0.0, "w": 0.0})

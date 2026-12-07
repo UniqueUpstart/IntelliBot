@@ -33,10 +33,17 @@ def stamp_ns(stamp: object) -> int:
 class Q1TelemetryNode(Node):
     """Subscriptions only. This node must never publish or call robot services."""
 
-    def __init__(self, *, low_level: bool, stale_seconds: float) -> None:
+    def __init__(
+        self,
+        *,
+        low_level: bool,
+        stale_seconds: float,
+        bms_stale_seconds: float,
+    ) -> None:
         super().__init__("aloria_q1_telemetry_bridge")
         self.low_level = low_level
         self.stale_seconds = stale_seconds
+        self.bms_stale_seconds = bms_stale_seconds
         self._lock = threading.Lock()
         self._joints: dict[str, dict[str, float]] = {}
         self._joint_received_at: float | None = None
@@ -124,6 +131,7 @@ class Q1TelemetryNode(Node):
                 low_level=self.low_level,
                 now=time.monotonic(),
                 stale_seconds=self.stale_seconds,
+                bms_stale_seconds=self.bms_stale_seconds,
                 source_timestamp_ns=self._joint_source_ns,
             )
 
@@ -209,6 +217,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--rate", type=float, default=30.0)
     parser.add_argument("--stale-seconds", type=float, default=1.0)
+    parser.add_argument(
+        "--bms-stale-seconds",
+        type=float,
+        default=5.0,
+        help="BMS is slower than joint telemetry; tolerate up to this age.",
+    )
     parser.add_argument("--token", default="")
     parser.add_argument(
         "--origin",
@@ -227,6 +241,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--rate must be between 1 and 60")
     if args.stale_seconds <= 0:
         parser.error("--stale-seconds must be positive")
+    if args.bms_stale_seconds < args.stale_seconds:
+        parser.error("--bms-stale-seconds must be >= --stale-seconds")
     if not args.token:
         args.token = secrets.token_urlsafe(24)
     if not args.origin:
@@ -272,6 +288,7 @@ def main() -> int:
     node = Q1TelemetryNode(
         low_level=args.low_level,
         stale_seconds=args.stale_seconds,
+        bms_stale_seconds=args.bms_stale_seconds,
     )
     executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)
