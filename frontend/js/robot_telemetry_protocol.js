@@ -2,8 +2,25 @@ import {
   Q1_OFFICIAL_JOINT_LIMITS,
   Q1_OFFICIAL_JOINT_NAMES,
 } from './q1_official_config.js';
+import {
+  T1_OFFICIAL_JOINT_LIMITS,
+  T1_OFFICIAL_JOINT_NAMES,
+} from './t1_official_config.js';
 
-export const TELEMETRY_PROTOCOL_VERSION = 1;
+export const TELEMETRY_PROTOCOL_VERSION = 2;
+
+export const TELEMETRY_ROBOT_PROFILES = Object.freeze({
+  q1: Object.freeze({
+    label: 'Q1',
+    jointNames: Q1_OFFICIAL_JOINT_NAMES,
+    jointLimits: Q1_OFFICIAL_JOINT_LIMITS,
+  }),
+  t1: Object.freeze({
+    label: 'T1',
+    jointNames: T1_OFFICIAL_JOINT_NAMES,
+    jointLimits: T1_OFFICIAL_JOINT_LIMITS,
+  }),
+});
 
 function finite(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -32,7 +49,7 @@ function normalizeImu(value) {
 
 export function normalizeTelemetrySnapshot(
   raw,
-  jointNames = Q1_OFFICIAL_JOINT_NAMES,
+  expectedModel = 'q1',
 ) {
   if (!raw || raw.type !== 'snapshot') {
     return {valid: false, reason: '消息类型不是 snapshot'};
@@ -41,6 +58,20 @@ export function normalizeTelemetrySnapshot(
     return {
       valid: false,
       reason: `不支持遥测协议版本 ${raw.version ?? '(unknown)'}`,
+    };
+  }
+
+  const robotModel = raw.robotModel;
+  const profile = TELEMETRY_ROBOT_PROFILES[robotModel];
+  if (!profile) {
+    return {valid: false, reason: `不支持机器人型号 ${robotModel ?? '(unknown)'}`};
+  }
+  if (robotModel !== expectedModel) {
+    const expectedLabel = TELEMETRY_ROBOT_PROFILES[expectedModel]?.label || expectedModel;
+    return {
+      valid: false,
+      reason: `桥接服务上报 ${profile.label}，但当前选择的是 ${expectedLabel}`,
+      robotModel,
     };
   }
 
@@ -59,17 +90,17 @@ export function normalizeTelemetrySnapshot(
       stale: quality === 'stale' || raw.stale === true,
       incomplete: quality === 'incomplete',
       reason: quality === 'waiting'
-        ? '等待 Q1 关节、电池或 IMU 数据'
+        ? `等待 ${profile.label} 关节、电池或 IMU 数据`
         : quality === 'stale'
-          ? 'Q1 遥测数据已过期'
-          : `Q1 缺少 ${missing.length || '部分'} 个活动关节`,
+          ? `${profile.label} 遥测数据已过期`
+          : `${profile.label} 缺少 ${missing.length || '部分'} 个活动关节`,
       missingJoints: missing,
     };
   }
 
   const joints = {};
   const missingJoints = [];
-  for (const name of jointNames) {
+  for (const name of profile.jointNames) {
     const value = raw.joints?.[name];
     if (!value || !finite(value.position)) {
       missingJoints.push(name);
@@ -81,13 +112,13 @@ export function normalizeTelemetrySnapshot(
     return {
       valid: false,
       incomplete: true,
-      reason: `Q1 缺少 ${missingJoints.length} 个活动关节`,
+      reason: `${profile.label} 缺少 ${missingJoints.length} 个活动关节`,
       missingJoints,
     };
   }
 
   const bms = normalizeBms(raw.bms);
-  if (!bms) return {valid: false, reason: 'Q1 电池数据无效'};
+  if (!bms) return {valid: false, reason: `${profile.label} 电池数据无效`};
 
   const imu = normalizeImu(raw.imu);
   if (raw.motionMode === 'low_level' && !imu) {
@@ -96,7 +127,7 @@ export function normalizeTelemetrySnapshot(
 
   const outOfLimits = Object.entries(joints)
     .filter(([name, position]) => {
-      const limits = Q1_OFFICIAL_JOINT_LIMITS[name];
+      const limits = profile.jointLimits[name];
       return limits && (position < limits[0] - 1e-6 || position > limits[1] + 1e-6);
     })
     .map(([name]) => name);
@@ -104,6 +135,7 @@ export function normalizeTelemetrySnapshot(
   return {
     valid: true,
     stale: false,
+    robotModel,
     sequence: Number.isInteger(raw.sequence) ? raw.sequence : 0,
     sourceTimestampNs: Number.isFinite(raw.sourceTimestampNs)
       ? raw.sourceTimestampNs

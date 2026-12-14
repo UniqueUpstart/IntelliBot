@@ -5,13 +5,24 @@ import math
 from pathlib import Path
 import unittest
 
-from q1_telemetry_protocol import Q1_ACTIVE_JOINT_NAMES, build_snapshot
+from q1_telemetry_protocol import (
+    Q1_ACTIVE_JOINT_NAMES,
+    T1_ACTIVE_JOINT_NAMES,
+    build_snapshot,
+)
 
 
 def complete_joints() -> dict[str, dict[str, float]]:
     return {
         name: {"position": index / 100, "velocity": 0.0, "effort": 0.0}
         for index, name in enumerate(Q1_ACTIVE_JOINT_NAMES)
+    }
+
+
+def complete_t1_joints() -> dict[str, dict[str, float]]:
+    return {
+        name: {"position": index / 100, "velocity": 0.0, "effort": 0.0}
+        for index, name in enumerate(T1_ACTIVE_JOINT_NAMES)
     }
 
 
@@ -32,6 +43,7 @@ class SnapshotTests(unittest.TestCase):
             "imu_received_at": 10.0,
             "low_level": False,
             "now": 10.2,
+            "robot_model": "q1",
             "source_timestamp_ns": 123,
         }
         values.update(overrides)
@@ -40,6 +52,7 @@ class SnapshotTests(unittest.TestCase):
     def test_complete_high_level_snapshot(self):
         snapshot = self.build()
         self.assertEqual(snapshot["quality"], "ok")
+        self.assertEqual(snapshot["robotModel"], "q1")
         self.assertEqual(len(snapshot["joints"]), 22)
         self.assertEqual(snapshot["bms"]["soc"], 87)
         self.assertAlmostEqual(snapshot["imu"]["w"], 1.0)
@@ -51,6 +64,26 @@ class SnapshotTests(unittest.TestCase):
         snapshot = self.build(joints=joints)
         self.assertNotIn("head_joint", snapshot["joints"])
         self.assertEqual(snapshot["quality"], "ok")
+
+    def test_t1_snapshot_uses_fourteen_active_joints(self):
+        snapshot = self.build(
+            robot_model="t1",
+            joints=complete_t1_joints(),
+        )
+        self.assertEqual(snapshot["quality"], "ok")
+        self.assertEqual(snapshot["robotModel"], "t1")
+        self.assertEqual(len(snapshot["joints"]), 14)
+        self.assertIn("RL_FOOT_Joint", snapshot["joints"])
+        self.assertNotIn("FL_FOOT_Joint", snapshot["joints"])
+
+    def test_t1_does_not_accept_q1_joint_contract(self):
+        snapshot = self.build(robot_model="t1", joints=complete_joints())
+        self.assertEqual(snapshot["quality"], "incomplete")
+        self.assertEqual(len(snapshot["missingJoints"]), 14)
+
+    def test_unknown_robot_model_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported robot model"):
+            self.build(robot_model="unknown")
 
     def test_missing_active_joint_is_incomplete(self):
         joints = complete_joints()

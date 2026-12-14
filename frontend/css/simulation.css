@@ -209,11 +209,11 @@ button {
   min-height: 0;
 }
 
-html[data-q1-live="true"] .sim-layout {
+html[data-robot-live="true"] .sim-layout {
   grid-template-columns: minmax(0, 1fr);
 }
 
-html[data-q1-live="true"] .sim-panel {
+html[data-robot-live="true"] .sim-panel {
   display: none;
 }
 
@@ -1024,12 +1024,12 @@ html[data-q1-live="true"] .sim-panel {
     text-overflow: ellipsis;
   }
 
-  html[data-q1-live="true"] .sim-layout {
+  html[data-robot-live="true"] .sim-layout {
     display: block;
     height: calc(100vh - 60px);
   }
 
-  html[data-q1-live="true"] .sim-stage {
+  html[data-robot-live="true"] .sim-stage {
     height: 100%;
     min-height: 0;
   }

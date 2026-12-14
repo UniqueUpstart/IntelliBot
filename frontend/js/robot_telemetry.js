@@ -3,9 +3,10 @@ import {
   motionModeLabel,
   normalizeTelemetrySnapshot,
   rosImuQuaternionToThree,
+  TELEMETRY_ROBOT_PROFILES,
 } from './robot_telemetry_protocol.js';
 
-const STORAGE_KEY = 'primebotx.q1.telemetry-endpoint';
+const STORAGE_KEY_PREFIX = 'primebotx.telemetry-endpoint';
 const SOCKET_STALE_MS = 1500;
 
 const openButton = document.querySelector('[data-live-open]');
@@ -19,6 +20,7 @@ const topLabel = document.querySelector('[data-live-label]');
 const dialogStatus = document.querySelector('[data-live-dialog-status]');
 const stageSource = document.querySelector('[data-stage-source]');
 const stageHint = document.querySelector('[data-stage-hint]');
+const modelPicker = document.querySelector('[data-model-picker]');
 
 let socket = null;
 let watchdog = 0;
@@ -30,17 +32,21 @@ function defaultEndpoint() {
   return `ws://${host}:8765/telemetry?token=`;
 }
 
-function storedEndpoint() {
+function storageKey(model) {
+  return `${STORAGE_KEY_PREFIX}.${model}`;
+}
+
+function storedEndpoint(model = 'q1') {
   try {
-    return localStorage.getItem(STORAGE_KEY) || defaultEndpoint();
+    return localStorage.getItem(storageKey(model)) || defaultEndpoint();
   } catch (error) {
     return defaultEndpoint();
   }
 }
 
-function rememberEndpoint(endpoint) {
+function rememberEndpoint(endpoint, model) {
   try {
-    localStorage.setItem(STORAGE_KEY, endpoint);
+    localStorage.setItem(storageKey(model), endpoint);
   } catch (error) {
     // Storage can be unavailable in private browsing.
   }
@@ -101,10 +107,10 @@ function fail(message) {
   setStatus('error', '真机连接异常', message, message);
 }
 
-function enterLiveMode() {
+function enterLiveMode(model) {
   const sim = window.__q1OfficialSim;
-  if (!sim?.enterLiveMode || !sim.enterLiveMode()) {
-    throw new Error('Q1 模型尚未就绪，无法进入真机模式');
+  if (!sim?.enterLiveMode || !sim.enterLiveMode(model)) {
+    throw new Error(`${TELEMETRY_ROBOT_PROFILES[model]?.label || model} 模型尚未就绪`);
   }
   live = true;
 }
@@ -112,24 +118,25 @@ function enterLiveMode() {
 function applySnapshot(snapshot) {
   const sim = window.__q1OfficialSim;
   if (!sim?.applyLiveTelemetry) throw new Error('仿真页没有实时姿态接口');
-  if (!live) enterLiveMode();
+  if (!live) enterLiveMode(snapshot.robotModel);
   const imu = rosImuQuaternionToThree(snapshot.imu);
   if (!sim.applyLiveTelemetry({...snapshot, imu})) {
-    throw new Error('实时姿态未能写入 Q1 模型');
+    throw new Error(`实时姿态未能写入 ${snapshot.robotModel.toUpperCase()} 模型`);
   }
   lastHealthyAt = performance.now();
 
   const mode = motionModeLabel(snapshot.motionMode);
+  const label = TELEMETRY_ROBOT_PROFILES[snapshot.robotModel].label;
   const battery = `${Math.round(snapshot.bms.soc)}%`;
   const warning = snapshot.outOfLimits.length
     ? ` · ${snapshot.outOfLimits.length} 个关节超限`
     : '';
   setStatus(
     snapshot.outOfLimits.length ? 'warning' : 'live',
-    `真机 ${battery} · ${mode}${warning}`,
-    `实时只读 · ${mode} · 电量 ${battery}${snapshot.bms.charging ? ' · 充电中' : ''}`,
+    `${label} 真机 ${battery} · ${mode}${warning}`,
+    `${label} 实时只读 · ${mode} · 电量 ${battery}${snapshot.bms.charging ? ' · 充电中' : ''}`,
   );
-  stageSource.textContent = `Q1 真机只读 · 序号 ${snapshot.sequence} · ${mode}`;
+  stageSource.textContent = `${label} 真机只读 · 序号 ${snapshot.sequence} · ${mode}`;
   stageHint.textContent = '真机只读 · 按住右键拖动视角 · 滚轮缩放';
   if (dialog.open) dialog.close();
 }
@@ -142,7 +149,8 @@ function handleMessage(event) {
     fail('收到无法解析的遥测消息');
     return;
   }
-  const snapshot = normalizeTelemetrySnapshot(raw);
+  const selectedModel = window.__q1OfficialSim?.model;
+  const snapshot = normalizeTelemetrySnapshot(raw, selectedModel);
   if (!snapshot.valid) {
     if (snapshot.waiting) {
       setStatus('connecting', '等待真机遥测', snapshot.reason);
@@ -172,16 +180,12 @@ function connect() {
   }
   const sim = window.__q1OfficialSim;
   if (!sim?.ready) {
-    setStatus('error', '模型尚未就绪', '连接失败', '请等待 Q1 模型加载完成');
-    return;
-  }
-  if (sim.model !== 'q1') {
-    setStatus('error', '当前不是 Q1', '连接失败', '真机遥测只支持 Q1，请先切换模型');
+    setStatus('error', '模型尚未就绪', '连接失败', '请等待机器人模型加载完成');
     return;
   }
 
   stopSocket();
-  rememberEndpoint(endpoint);
+  rememberEndpoint(endpoint, sim.model);
   lastHealthyAt = performance.now();
   setStatus('connecting', '正在连接真机', '正在建立只读连接');
   connectButton.hidden = true;
@@ -199,7 +203,11 @@ function connect() {
     if (socket !== currentSocket) return;
     lastHealthyAt = performance.now();
     startWatchdog();
-    setStatus('connecting', '等待遥测', '已连接，等待首帧 Q1 数据');
+    setStatus(
+      'connecting',
+      '等待遥测',
+      `已连接，等待首帧 ${TELEMETRY_ROBOT_PROFILES[sim.model].label} 数据`,
+    );
   });
   currentSocket.addEventListener('message', (event) => {
     if (socket === currentSocket) handleMessage(event);
@@ -228,8 +236,9 @@ function disconnect() {
   disconnectButton.hidden = true;
 }
 
-endpointInput.value = storedEndpoint();
+endpointInput.value = storedEndpoint(window.__q1OfficialSim?.model || 'q1');
 openButton.addEventListener('click', () => {
+  endpointInput.value = storedEndpoint(window.__q1OfficialSim?.model || 'q1');
   dialog.showModal();
   endpointInput.focus();
   endpointInput.select();
@@ -241,5 +250,8 @@ dialog.addEventListener('close', () => {
   if (disconnectButton.hidden) restoreLocalMode();
 });
 window.addEventListener('beforeunload', stopSocket);
+modelPicker.addEventListener('change', () => {
+  if (!live) endpointInput.value = storedEndpoint(modelPicker.value);
+});
 
 document.documentElement.dataset.telemetryProtocol = String(TELEMETRY_PROTOCOL_VERSION);

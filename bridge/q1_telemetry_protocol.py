@@ -1,19 +1,26 @@
-"""Pure snapshot helpers shared by the Q1 ROS bridge tests."""
+"""Pure snapshot helpers shared by the Q1/T1 ROS bridge tests."""
 
 from __future__ import annotations
 
-import math
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
 
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 Q1_ACTIVE_JOINT_NAMES = tuple(
     json.loads(Path(__file__).with_name("q1_joints.json").read_text(encoding="utf-8"))
 )
+T1_ACTIVE_JOINT_NAMES = tuple(
+    json.loads(Path(__file__).with_name("t1_joints.json").read_text(encoding="utf-8"))
+)
+ACTIVE_JOINT_NAMES_BY_MODEL = {
+    "q1": Q1_ACTIVE_JOINT_NAMES,
+    "t1": T1_ACTIVE_JOINT_NAMES,
+}
 
 
 def _finite(value: Any) -> bool:
@@ -64,11 +71,15 @@ def build_snapshot(
     imu_received_at: float | None,
     low_level: bool,
     now: float,
+    robot_model: str = "q1",
     stale_seconds: float = 1.0,
     bms_stale_seconds: float = 5.0,
     source_timestamp_ns: int = 0,
 ) -> dict[str, Any]:
     """Build one versioned, read-only snapshot for the browser."""
+    active_joint_names = ACTIVE_JOINT_NAMES_BY_MODEL.get(robot_model)
+    if active_joint_names is None:
+        raise ValueError(f"unsupported robot model: {robot_model}")
 
     known_joints = {
         name: {
@@ -77,13 +88,13 @@ def build_snapshot(
             "effort": float(value.get("effort", 0.0)),
         }
         for name, value in joints.items()
-        if name in Q1_ACTIVE_JOINT_NAMES
+        if name in active_joint_names
         and _finite(value.get("position"))
         and _finite(value.get("velocity", 0.0))
         and _finite(value.get("effort", 0.0))
     }
     missing_joints = [
-        name for name in Q1_ACTIVE_JOINT_NAMES if name not in known_joints
+        name for name in active_joint_names if name not in known_joints
     ]
     normalized_bms = _normalize_bms(bms)
     normalized_imu = _normalize_imu(imu)
@@ -124,6 +135,7 @@ def build_snapshot(
         "sequence": int(sequence),
         "sentAtMs": int(time.time() * 1000),
         "sourceTimestampNs": int(source_timestamp_ns),
+        "robotModel": robot_model,
         "quality": quality,
         "motionMode": "low_level" if low_level else "high_level",
         "joints": known_joints,

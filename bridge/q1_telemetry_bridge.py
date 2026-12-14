@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Q1 ROS 2 to WebSocket telemetry bridge."""
+"""Read-only Q1/T1 ROS 2 to WebSocket telemetry bridge."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 from sensor_msgs.msg import Imu
 from websockets import serve
 
-from q1_telemetry_protocol import Q1_ACTIVE_JOINT_NAMES, build_snapshot
+from q1_telemetry_protocol import ACTIVE_JOINT_NAMES_BY_MODEL, build_snapshot
 
 
 def stamp_ns(stamp: object) -> int:
@@ -30,17 +30,20 @@ def stamp_ns(stamp: object) -> int:
     )
 
 
-class Q1TelemetryNode(Node):
+class RobotTelemetryNode(Node):
     """Subscriptions only. This node must never publish or call robot services."""
 
     def __init__(
         self,
         *,
+        robot_model: str,
         low_level: bool,
         stale_seconds: float,
         bms_stale_seconds: float,
     ) -> None:
-        super().__init__("aloria_q1_telemetry_bridge")
+        super().__init__(f"aloria_{robot_model}_telemetry_bridge")
+        self.robot_model = robot_model
+        self.active_joint_names = ACTIVE_JOINT_NAMES_BY_MODEL[robot_model]
         self.low_level = low_level
         self.stale_seconds = stale_seconds
         self.bms_stale_seconds = bms_stale_seconds
@@ -88,7 +91,7 @@ class Q1TelemetryNode(Node):
                 "effort": float(joint.effort),
             }
             for joint in message.joints
-            if joint.name in Q1_ACTIVE_JOINT_NAMES
+            if joint.name in self.active_joint_names
         }
         with self._lock:
             self._joints = joints
@@ -130,6 +133,7 @@ class Q1TelemetryNode(Node):
                 imu_received_at=self._imu_received_at,
                 low_level=self.low_level,
                 now=time.monotonic(),
+                robot_model=self.robot_model,
                 stale_seconds=self.stale_seconds,
                 bms_stale_seconds=self.bms_stale_seconds,
                 source_timestamp_ns=self._joint_source_ns,
@@ -160,7 +164,7 @@ class ClientHub:
 
 
 async def broadcast_loop(
-    node: Q1TelemetryNode,
+    node: RobotTelemetryNode,
     hub: ClientHub,
     rate_hz: float,
 ) -> None:
@@ -211,8 +215,9 @@ def create_handler(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Publish read-only Q1 joint, BMS and IMU telemetry over WebSocket."
+        description="Publish read-only Q1/T1 joint, BMS and IMU telemetry over WebSocket."
     )
+    parser.add_argument("--robot", choices=("q1", "t1"), default="q1")
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--rate", type=float, default=30.0)
@@ -234,7 +239,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--low-level",
         action="store_true",
-        help="Subscribe to IMU. Only use while Q1 is physically protected.",
+        help="Subscribe to IMU. Only use while the robot is physically protected.",
     )
     args = parser.parse_args()
     if not 1 <= args.rate <= 60:
@@ -253,7 +258,7 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-async def run_bridge(args: argparse.Namespace, node: Q1TelemetryNode) -> None:
+async def run_bridge(args: argparse.Namespace, node: RobotTelemetryNode) -> None:
     hub = ClientHub()
     handler = create_handler(
         hub=hub,
@@ -268,7 +273,10 @@ async def run_bridge(args: argparse.Namespace, node: Q1TelemetryNode) -> None:
             if args.bind not in {"0.0.0.0", "::"}
             else f"ws://<bridge-host>:{args.port}/telemetry?token={args.token}"
         )
-        print(f"Q1 telemetry bridge listening: {endpoint}", flush=True)
+        print(
+            f"{node.robot_model.upper()} telemetry bridge listening: {endpoint}",
+            flush=True,
+        )
         print(
             "Allowed origins: "
             + (", ".join(args.origin) if args.origin else "(none)"),
@@ -285,7 +293,8 @@ async def run_bridge(args: argparse.Namespace, node: Q1TelemetryNode) -> None:
 def main() -> int:
     args = parse_args()
     rclpy.init()
-    node = Q1TelemetryNode(
+    node = RobotTelemetryNode(
+        robot_model=args.robot,
         low_level=args.low_level,
         stale_seconds=args.stale_seconds,
         bms_stale_seconds=args.bms_stale_seconds,

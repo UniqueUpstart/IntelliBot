@@ -1283,7 +1283,7 @@ async function loadRobotAsset(id) {
 async function activateModel(id, {initial = false} = {}) {
   const nextProfile = ROBOT_PROFILES[id];
   if (!nextProfile) return false;
-  if (liveMode && id !== 'q1') return false;
+  if (liveMode && id !== activeModelId) return false;
   if (id === activeModelId && ready) return true;
   const previousId = activeModelId;
   const previousReady = ready;
@@ -1507,8 +1507,8 @@ function resetPose() {
   syncControls(true);
 }
 
-function enterLiveMode() {
-  if (!ready || activeModelId !== 'q1') return false;
+function enterLiveMode(modelId = activeModelId) {
+  if (!ready || modelId !== activeModelId || !ROBOT_PROFILES[modelId]) return false;
   if (liveMode) return true;
   freezeActiveMotion();
   pointerState = null;
@@ -1524,13 +1524,17 @@ function enterLiveMode() {
   motionTime.textContent = '-- / -- s';
   motionProgress.style.width = '0%';
   liveMode = true;
-  document.documentElement.dataset.q1Live = 'true';
+  document.documentElement.dataset.robotLive = 'true';
   modelPicker.disabled = true;
   return true;
 }
 
 function applyLiveTelemetry(snapshot) {
-  if (!liveMode || activeModelId !== 'q1' || !ready) return false;
+  if (
+    !liveMode
+    || !ready
+    || snapshot?.robotModel !== activeModelId
+  ) return false;
   const nextPose = {};
   for (const joint of profile.joints) {
     const value = snapshot?.joints?.[joint.name];
@@ -1563,12 +1567,12 @@ function applyLiveTelemetry(snapshot) {
 function leaveLiveMode() {
   if (!liveMode) {
     modelPicker.disabled = false;
-    delete document.documentElement.dataset.q1Live;
+    delete document.documentElement.dataset.robotLive;
     return;
   }
   liveMode = false;
   liveSnapshot = null;
-  delete document.documentElement.dataset.q1Live;
+  delete document.documentElement.dataset.robotLive;
   modelPicker.disabled = false;
   stopMotion();
 }

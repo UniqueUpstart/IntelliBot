@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Q1 Official Model · PrimebotX</title>
-  <link rel="stylesheet" href="css/simulation.css?v=1">
+  <title>Official Robot Model · PrimebotX</title>
+  <link rel="stylesheet" href="css/simulation.css?v=2">
 </head>
 <body>
   <header class="sim-topbar">
@@ -58,7 +58,7 @@
       </section>
     </aside>
 
-    <section class="sim-stage" aria-label="官方 Q1 三维模型">
+    <section class="sim-stage" aria-label="官方机器人三维模型">
       <canvas data-sim-canvas></canvas>
       <div class="sim-loading" data-loading>
         <span class="sim-loading__ring" aria-hidden="true"></span>
@@ -125,7 +125,7 @@
       <header class="sim-live-dialog__head">
         <div>
           <p class="sim-kicker">Read-only telemetry</p>
-          <h2 id="live-dialog-title">连接 Q1 真机</h2>
+          <h2 id="live-dialog-title">连接真机</h2>
         </div>
         <button class="sim-live-dialog__close" type="button" data-live-close aria-label="关闭">×</button>
       </header>
@@ -139,7 +139,7 @@
           data-live-endpoint
           spellcheck="false"
           autocomplete="off"
-          placeholder="ws://10.1.1.99:8765/telemetry?token=..."
+          placeholder="ws://192.168.80.128:8765/telemetry?token=..."
         >
       </label>
       <div class="sim-live-dialog__status" data-live-dialog-status data-state="offline">
@@ -147,7 +147,7 @@
       </div>
       <p class="sim-live-dialog__feedback" data-live-feedback role="status" aria-live="polite"></p>
       <p class="sim-live-dialog__hint">
-        启用 IMU 前，请通过 Primebot APP 开启低层运动控制，并先将 Q1 平放在软垫上。
+        启用 IMU 前，请通过 Primebot APP 开启低层运动控制，并先将机器人平放在软垫上。
       </p>
       <div class="sim-live-dialog__actions">
         <button type="button" data-live-connect>连接</button>
@@ -165,7 +165,7 @@
     }
   }
   </script>
-  <script type="module" src="js/official_sim.js?v=1"></script>
-  <script type="module" src="js/robot_telemetry.js?v=2"></script>
+  <script type="module" src="js/official_sim.js?v=2"></script>
+  <script type="module" src="js/robot_telemetry.js?v=3"></script>
 </body>
 </html>
